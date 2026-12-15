@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nekonote Fairy Garden — 妖精さん動作プレビュー</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: radial-gradient(ellipse at 50% 20%, #1c2438 0%, #0f1422 60%, #090c14 100%);
+      color: #e4e4e7;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      overflow-x: hidden;
+    }
+    .garden {
+      position: relative;
+      width: 100%;
+      height: 140vh;
+      overflow: hidden;
+    }
+    .flower {
+      position: absolute;
+      width: 58px;
+      height: 58px;
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform: translate(-50%, -50%);
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), filter 0.6s ease;
+      filter: drop-shadow(0 0 6px rgba(255, 235, 170, 0.15));
+    }
+    .flower.bloom {
+      transform: translate(-50%, -50%) scale(1.26) rotate(12deg);
+      filter: drop-shadow(0 0 18px rgba(255, 245, 180, 0.85));
+    }
+      .flower-label {
+      position: absolute;
+      bottom: -16px;
+      font-size: 10px;
+      color: rgba(228, 228, 231, 0.45);
+      white-space: nowrap;
+      pointer-events: none;
+    }
+    .scroll-band {
+      position: absolute;
+      left: 12%;
+      right: 12%;
+      top: 48%;
+      height: 54px;
+      border-radius: 12px;
+      border: 1px dashed rgba(255, 245, 190, 0.22);
+      background: rgba(255, 245, 190, 0.04);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      color: rgba(228, 228, 231, 0.45);
+      pointer-events: none;
+    }
+    .hud {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 2147483647;
+      background: rgba(24, 24, 27, 0.92);
+      border: 1px solid #3f3f46;
+      border-radius: 10px;
+      padding: 12px 14px;
+      width: 260px;
+      font-size: 12px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+    .hud-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .hud button {
+      flex: 1;
+      padding: 6px 10px;
+      border: none;
+      border-radius: 6px;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .btn-start { background: #16a34a; }
+    .btn-stop { background: #dc2626; }
+    .btn-reset { background: #3f3f46; flex: 0 0 auto; }
+    .hud input[type="range"] { width: 100%; }
+    .log {
+      font-size: 11px;
+      color: #a1a1aa;
+      margin-top: 6px;
+      min-height: 1.4em;
+    }
+  </style>
+</head>
+<body>
+  <div class="garden" id="garden"></div>
+
+  <div class="hud">
+    <div class="hud-row">
+      <strong>Fairy Garden（動作テスト）</strong>
+      <span id="speed-val" style="color:#fbbf24;">3.0秒</span>
+    </div>
+    <div style="margin-bottom:8px;">
+      <label style="font-size:11px;color:#a1a1aa;display:block;margin-bottom:2px;">端から端までの移動時間</label>
+      <input id="speed" type="range" min="800" max="5000" step="200" value="3000" />
+    </div>
+    <div class="hud-row">
+      <button id="start" class="btn-start" type="button">開始</button>
+      <button id="stop" class="btn-stop" type="button" disabled style="opacity:0.45;">停止</button>
+      <button id="shuffle" class="btn-reset" type="button">花を配置</button>
+    </div>
+    <div id="status" class="log">「開始」を押すと妖精さんが花の間を巡ります（スクロールも確認できます）</div>
+  </div>
+
+  <script src="./fairy.js"></script>
+  <script src="./runtime.js"></script>
+  <script>
+    (() => {
+      const garden = document.getElementById('garden');
+      const speedEl = document.getElementById('speed');
+      const speedVal = document.getElementById('speed-val');
+      const startBtn = document.getElementById('start');
+      const stopBtn = document.getElementById('stop');
+      const shuffleBtn = document.getElementById('shuffle');
+      const statusEl = document.getElementById('status');
+
+      const PALETTES = [
+        ['#f9a8d4', '#fce7f3', '#fde047'],
+        ['#93c5fd', '#dbeafe', '#fef08a'],
+        ['#c4b5fd', '#ede9fe', '#fde68a'],
+        ['#6ee7b7', '#d1fae5', '#fef9c3'],
+        ['#fdba74', '#ffedd5', '#fef08a']
+      ];
+
+      let flowers = [];
+      let rt = null;
+
+      const makeFlowerSvg = ([outer, inner, core]) => {
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('viewBox', '0 0 64 64');
+        svg.setAttribute('width', '54');
+        svg.setAttribute('height', '54');
+
+        for (let i = 0; i < 6; i++) {
+          const deg = i * 60;
+          const petal = document.createElementNS(ns, 'ellipse');
+          petal.setAttribute('cx', '32');
+          petal.setAttribute('cy', '16');
+          petal.setAttribute('rx', '8');
+          petal.setAttribute('ry', '13');
+          petal.setAttribute('fill', i % 2 === 0 ? outer : inner);
+          petal.setAttribute('fill-opacity', '0.82');
+          petal.setAttribute('transform', `rotate(${deg} 32 32)`);
+          svg.appendChild(petal);
+        }
+
+        const center = document.createElementNS(ns, 'circle');
+        center.setAttribute('cx', '32');
+        center.setAttribute('cy', '32');
+        center.setAttribute('r', '7');
+        center.setAttribute('fill', core);
+        svg.appendChild(center);
+        return svg;
+      };
+
+      const placeFlowers = () => {
+        garden.textContent = '';
+        flowers = [];
+        const band = document.createElement('div');
+        band.id = 'scan-band';
+        band.className = 'scroll-band';
+        band.textContent = '読み取りスキャン帯（妖精さんがさーっと横切ります）';
+        garden.appendChild(band);
+        const count = 14;
+        const pts = [];
+
+        for (let i = 0; i < count; i++) {
+          let x, y;
+          for (let tries = 0; tries < 30; tries++) {
+            x = 8 + Math.random() * 82;
+            y = 7 + Math.random() * 84;
+            if (pts.every((p) => Math.hypot(p.x - x, p.y - y) > 14)) break;
+          }
+          pts.push({ x, y });
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'flower';
+          btn.style.left = `${x}%`;
+          btn.style.top = `${y}%`;
+          btn.appendChild(makeFlowerSvg(PALETTES[i % PALETTES.length]));
+
+          const label = document.createElement('span');
+          label.className = 'flower-label';
+          label.textContent = `花 #${i + 1}`;
+          btn.appendChild(label);
+
+          btn.addEventListener('click', () => {
+            btn.classList.add('bloom');
+            setTimeout(() => btn.classList.remove('bloom'), 950);
+          });
+
+          garden.appendChild(btn);
+          flowers.push(btn);
+        }
+      };
+
+      const setRunning = (running) => {
+        startBtn.disabled = running;
+        startBtn.style.opacity = running ? '0.45' : '1';
+        stopBtn.disabled = !running;
+        stopBtn.style.opacity = running ? '1' : '0.45';
+        speedEl.disabled = running;
+        shuffleBtn.disabled = running;
+      };
+
+      speedEl.addEventListener('input', () => {
+        speedVal.textContent = `${(Number(speedEl.value) / 1000).toFixed(1)}秒`;
+      });
+
+      shuffleBtn.addEventListener('click', placeFlowers);
+
+      startBtn.addEventListener('click', async () => {
+        rt = createRuntime((msg) => {
+          statusEl.textContent = msg;
+        }, { fullSpanMs: Number(speedEl.value) });
+        setRunning(true);
+
+        let lastIdx = -1;
+        let count = 0;
+        try {
+          while (!rt.isAborted()) {
+            count += 1;
+            if (count % 4 === 0) {
+              const band = document.getElementById('scan-band');
+              rt.status(`一覧をさーっと読み取り中… (${count}回目)`);
+              await rt.scan(band);
+              await rt.sleep(400);
+              continue;
+            }
+            let idx = Math.floor(Math.random() * flowers.length);
+            if (idx === lastIdx) idx = (idx + 1) % flowers.length;
+            lastIdx = idx;
+            rt.status(`花 #${idx + 1} へ移動中… (${count}回目)`);
+            await rt.click(flowers[idx], { waitAfter: 300 });
+            if (count % 3 === 0) {
+              rt.status(`花 #${idx + 1} のそばで待機中（ふわふわ）…`);
+              await rt.hover(flowers[idx]);
+              await rt.sleep(2800);
+            } else {
+              await rt.sleep(400);
+            }
+          }
+        } catch (err) {
+          statusEl.textContent = err.message || '停止しました';
+        } finally {
+          if (rt) rt.destroy();
+          rt = null;
+          setRunning(false);
+        }
+      });
+
+      stopBtn.addEventListener('click', () => {
+        if (rt) rt.abort();
+      });
+
+      placeFlowers();
+    })();
+  </script>
+</body>
+</html>

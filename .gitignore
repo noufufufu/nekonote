@@ -1,0 +1,10 @@
+# ユーザー固有のターゲット・観測ログ・ビルド成果物・配布ページ
+targets/
+dist/
+page/
+
+# OS / エディタ
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
